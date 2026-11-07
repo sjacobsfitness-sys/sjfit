@@ -94,6 +94,24 @@ export function createApp({ config, truemed, stripe, log = console }) {
     return { status, invoice };
   }
 
+  // Safety net for missed webhooks (e.g. the free Render instance was asleep when Truemed called):
+  // re-check every open invoice that has a Truemed session.
+  async function reconcileOpenInvoices() {
+    const { data } = await stripe.listOpenInvoices();
+    let paid = 0;
+    for (const invoice of data) {
+      const sessionId = invoice.metadata?.truemed_session_id;
+      if (!sessionId) continue;
+      try {
+        const { invoice: after } = await reconcileTruemedSession(sessionId, invoice);
+        if (after?.status === 'paid') paid += 1;
+      } catch (err) {
+        log.error?.(`Reconcile ${invoice.id} failed: ${err.message}`);
+      }
+    }
+    return paid;
+  }
+
   // Webhooks are only a hint: the session status is always re-read from Truemed's API
   // (authenticated with our key), so a forged webhook can't mark an invoice paid.
   async function handleTruemedWebhook(req, raw) {
@@ -127,7 +145,7 @@ export function createApp({ config, truemed, stripe, log = console }) {
     return { status: 200, body: 'ok' };
   }
 
-  return async function handler(req, res) {
+  const handler = async function handler(req, res) {
     const url = new URL(req.url, 'http://localhost');
     const send = (status, body, type = 'text/html; charset=utf-8', headers = {}) => {
       res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', ...headers });
@@ -216,6 +234,8 @@ export function createApp({ config, truemed, stripe, log = console }) {
       return send(500, messagePage('Something went wrong', 'Please try again, or contact your coach.'));
     }
   };
+  handler.reconcileOpenInvoices = reconcileOpenInvoices;
+  return handler;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -229,7 +249,15 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (!config.adminPassword) console.warn('ADMIN_PASSWORD is not set; /admin will be locked.');
   const truemed = new TruemedClient({ apiKey: config.truemedApiKey, baseUrl: config.truemedBaseUrl });
   const stripe = new StripeClient({ secretKey: config.stripeSecretKey });
-  createServer(createApp({ config, truemed, stripe })).listen(config.port, () => {
+  const app = createApp({ config, truemed, stripe });
+  const sweep = () =>
+    app
+      .reconcileOpenInvoices()
+      .then((n) => n && console.log(`Reconcile: marked ${n} invoice(s) paid`))
+      .catch((err) => console.error(`Reconcile sweep failed: ${err.message}`));
+  setTimeout(sweep, 5_000); // on every start/wake
+  setInterval(sweep, 10 * 60_000).unref();
+  createServer(app).listen(config.port, () => {
     console.log(`SJFit listening on ${config.publicUrl} (MODE=${config.mode}, Truemed ${config.truemedEnv}: ${config.truemedBaseUrl})`);
   });
 }

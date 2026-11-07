@@ -185,3 +185,14 @@ test('Stripe invoice.created webhook adds the pay link to draft invoices', async
   assert.equal(added.length, 1, 'does not add twice');
   app.close();
 });
+
+test('reconcile sweep marks captured Truemed invoices paid (missed webhook)', async () => {
+  const stripe = fakeStripe(baseInvoice());
+  stripe.invoice.metadata.truemed_session_id = 'ps_missed';
+  const truemed = fakeTruemed();
+  truemed.status = 'captured';
+  const handler = createApp({ config: { publicUrl: 'https://x', feePercent: 0 }, truemed, stripe, log: { log() {}, warn() {}, error() {} } });
+  assert.equal(await handler.reconcileOpenInvoices(), 1);
+  assert.equal(stripe.invoice.status, 'paid');
+  assert.equal(await handler.reconcileOpenInvoices(), 0);
+});
