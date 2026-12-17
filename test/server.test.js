@@ -196,3 +196,41 @@ test('reconcile sweep marks captured Truemed invoices paid (missed webhook)', as
   assert.equal(stripe.invoice.status, 'paid');
   assert.equal(await handler.reconcileOpenInvoices(), 0);
 });
+
+test('signed Truemed webhook (docs format) marks the invoice paid; bad signatures are rejected', async () => {
+  const { createHmac } = await import('node:crypto');
+  const app = await start({ config: { truemedSigningSecret: 'whsec_tm' } });
+  await fetch(`${app.base}/pay/in_test123/truemed`, { method: 'POST' });
+  app.truemed.status = 'captured';
+  const body = JSON.stringify({ webhook_delivery_id: 'dlv_1', event_type: 'payment_session.updated', data: { payment_id: 'ps_1', status: 'captured' } });
+  const t = Math.floor(Date.now() / 1000);
+  const sign = (key) => `t=${t},v0=${createHmac('sha256', key).update(`${t}.${body}`).digest('hex')}`;
+  const post = (sig) => fetch(`${app.base}/webhooks/truemed`, { method: 'POST', headers: sig ? { 'x-truemed-signature': sig } : {}, body });
+  assert.equal((await post()).status, 401);
+  assert.equal((await post(sign('wrong'))).status, 401);
+  assert.equal(app.stripe.invoice.status, 'open');
+  assert.equal((await post(sign('whsec_tm'))).status, 200);
+  assert.equal(app.stripe.invoice.status, 'paid');
+  app.close();
+});
+
+test('live mode only marks paid when Truemed says is_testing is false', async () => {
+  const app = await start({ config: { mode: 'live' } });
+  await fetch(`${app.base}/pay/in_test123/truemed`, { method: 'POST' });
+  app.truemed.status = 'captured';
+  const hook = () => fetch(`${app.base}/webhooks/truemed`, { method: 'POST', body: JSON.stringify({ event_type: 'payment_session.updated', data: { payment_id: 'ps_1' } }) });
+  app.truemed.getPaymentSession = async (id) => ({ payment_session_id: id, status: 'captured', is_testing: true });
+  await hook();
+  assert.equal(app.stripe.invoice.status, 'open');
+  app.truemed.getPaymentSession = async (id) => ({ payment_session_id: id, status: 'captured', is_testing: false });
+  await hook();
+  assert.equal(app.stripe.invoice.status, 'paid');
+  app.close();
+});
+
+test('non payment-session Truemed events are acknowledged and ignored', async () => {
+  const app = await start();
+  const r = await fetch(`${app.base}/webhooks/truemed`, { method: 'POST', body: JSON.stringify({ event_type: 'dispute.created', data: { id: 'dp_1' } }) });
+  assert.equal(r.status, 200);
+  app.close();
+});

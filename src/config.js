@@ -33,6 +33,8 @@ export function getConfig(env = process.env) {
     port: Number(env.PORT || 3000),
     adminPassword: env.ADMIN_PASSWORD || '',
     webhookSecret: pick('TRUEMED_WEBHOOK_SECRET'),
+    // Signing secret of a *signed* Truemed webhook (x-truemed-signature). When set, unsigned requests are rejected.
+    truemedSigningSecret: pick('TRUEMED_WEBHOOK_SIGNING_SECRET'),
     feePercent: Number(env.TRUEMED_FEE_PERCENT || 0),
     // Fixed part of Truemed's fee, in cents (TRUEMED_FEE_FIXED is in dollars, e.g. 2).
     feeFixedCents: Math.round(Number(env.TRUEMED_FEE_FIXED || 0) * 100),

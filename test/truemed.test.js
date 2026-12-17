@@ -64,3 +64,17 @@ test('money helpers', () => {
   }
   assert.equal(applyFee(247200, 6, 200), 263192);
 });
+
+test('verifyTruemedSignature handles rotation, tolerance and whsec_ prefix', async () => {
+  const { createHmac } = await import('node:crypto');
+  const { verifyTruemedSignature } = await import('../src/truemed.js');
+  const body = '{"a":1}';
+  const t = 1706108400;
+  const now = t * 1000;
+  const sig = (k) => createHmac('sha256', k).update(`${t}.${body}`).digest('hex');
+  assert.equal(verifyTruemedSignature(body, `t=${t},v0=${sig('s1')}`, 's1', 300, now), true);
+  assert.equal(verifyTruemedSignature(body, `t=${t}, v0=${sig('old')}, v0=${sig('s1')}`, 's1', 300, now), true);
+  assert.equal(verifyTruemedSignature(body, `t=${t},v0=${sig('abc')}`, 'whsec_abc', 300, now), true);
+  assert.equal(verifyTruemedSignature(body, `t=${t},v0=${sig('s1')}`, 's1', 300, now + 3600_000), false);
+  assert.equal(verifyTruemedSignature(body + ' ', `t=${t},v0=${sig('s1')}`, 's1', 300, now), false);
+});

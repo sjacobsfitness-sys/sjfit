@@ -35,5 +35,7 @@ from the output; that is what Sean sends the client. The script finalizes the in
 - `MODE` env var picks test vs live credentials (`*_LIVE` vars). Currently `live`.
 - Invoices must use a Stripe product with metadata `truemed_sku`, or HSA/FSA checkout is blocked (card still works).
 - Paid via Truemed → invoice marked "paid out of band" once the Truemed session is `captured`.
+- Truemed webhook: `https://pay.jacobsfit.com/webhooks/truemed`, signed (`x-truemed-signature`), secret in Render as
+  `TRUEMED_WEBHOOK_SIGNING_SECRET_LIVE`. Missed webhooks are caught by a reconcile sweep on start and every 10 min.
 - Refunds/disputes for HSA/FSA payments are handled in Truemed, not Stripe.
 - Never paste or commit secret keys; they live in Render's Environment tab.

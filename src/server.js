@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { loadEnv, getConfig, validateConfig } from './config.js';
-import { TruemedClient } from './truemed.js';
+import { TruemedClient, verifyTruemedSignature } from './truemed.js';
 import { StripeClient, verifyStripeSignature, PAY_LINK_FIELD } from './stripe.js';
 import { truemedItemsFromInvoice } from './invoice.js';
 import { payPage, messagePage, adminPage, homePage } from './pages.js';
@@ -84,7 +84,9 @@ export function createApp({ config, truemed, stripe, log = console }) {
       return { status, invoice: undefined };
     }
     if (invoice.metadata?.truemed_session_id !== sessionId) return { status, invoice };
-    if (status === 'captured' && invoice.status === 'open') {
+    const liveCapture = status === 'captured' && (config.mode !== 'live' || session.is_testing === false);
+    if (status === 'captured' && !liveCapture) log.warn?.(`Ignoring test-mode capture ${sessionId} in live mode`);
+    if (liveCapture && invoice.status === 'open') {
       await stripe.updateInvoiceMetadata(invoice.id, { truemed_status: status });
       invoice = await stripe.markInvoicePaidOutOfBand(invoice.id);
       log.log?.(`PAID via Truemed: invoice ${invoice.id} (${invoice.customer_email}) session ${sessionId}`);
@@ -115,8 +117,14 @@ export function createApp({ config, truemed, stripe, log = console }) {
   // Webhooks are only a hint: the session status is always re-read from Truemed's API
   // (authenticated with our key), so a forged webhook can't mark an invoice paid.
   async function handleTruemedWebhook(req, raw) {
-    if (config.webhookSecret) {
+    if (config.truemedSigningSecret) {
+      if (!verifyTruemedSignature(raw, req.headers['x-truemed-signature'], config.truemedSigningSecret)) {
+        log.warn?.('Truemed webhook rejected: missing or invalid x-truemed-signature');
+        return { status: 401, body: 'invalid signature' };
+      }
+    } else if (config.webhookSecret) {
       const provided =
+        req.headers['x-truemed-api-key'] ||
         req.headers['x-truemed-webhook-secret'] ||
         req.headers['x-webhook-secret'] ||
         (req.headers.authorization || '').replace(/^Bearer /, '');
@@ -129,10 +137,12 @@ export function createApp({ config, truemed, stripe, log = console }) {
       return { status: 400, body: 'invalid json' };
     }
     log.log?.(`Truemed webhook: ${raw.slice(0, 2000)}`);
-    // Header names only (values may be secrets) so we can see how Truemed signs webhooks.
-    log.log?.(`Truemed webhook headers: ${Object.keys(req.headers).join(', ')}`);
-    const data = event.data || event.payment_session || event;
-    const sessionId = data.payment_session_id || event.payment_session_id || data.id;
+    // Signed webhooks: { webhook_delivery_id, event_type, data: { payment_id, status, ... } }.
+    // Unsigned webhooks: the payment session fields at the top level.
+    const type = event.event_type || '';
+    if (type && !type.startsWith('payment_session.')) return { status: 200, body: `ignored: ${type}` };
+    const data = event.data || event;
+    const sessionId = data.payment_id || data.payment_session_id || event.payment_session_id || data.id;
     if (!sessionId) return { status: 200, body: 'ignored: no payment session id' };
     try {
       await reconcileTruemedSession(sessionId);

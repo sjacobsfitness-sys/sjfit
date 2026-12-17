@@ -58,7 +58,9 @@ npm start
 - Fee on a $600 test: `truemed_fee` $38.00 = 6% + $2. The app adds that on top for HSA/FSA payers only
   (`TRUEMED_FEE_PERCENT=6`, `TRUEMED_FEE_FIXED=2`), so you receive the invoice amount; card payers pay the invoice amount.
 
-Still to confirm: Truemed webhook payload/signature (handler logs raw payloads and accepts `payment_session_id`/`id`).
+Truemed webhooks: signed with `x-truemed-signature: t=…,v0=…` (HMAC-SHA256 of `t.rawBody`), verified with
+`TRUEMED_WEBHOOK_SIGNING_SECRET(_LIVE)`. Payload `{ webhook_delivery_id, event_type, data: { payment_id, status, … } }`.
+Invoices are marked paid only for `captured` sessions (and `is_testing: false` in live mode), re-read from Truemed's API.
 
 ## Going live
 

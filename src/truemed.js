@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHmac, timingSafeEqual } from 'node:crypto';
 
 // All Truemed endpoint paths live here so they are easy to adjust against
 // https://docs.truemed.com if Truemed's API reference differs.
@@ -121,4 +121,30 @@ export function dollarsToCents(value) {
   const n = Number(String(value).replace(/[$,\s]/g, ''));
   if (!Number.isFinite(n) || n <= 0) throw new Error(`Invalid amount: ${value}`);
   return Math.round(n * 100);
+}
+
+// Verify Truemed's signed webhooks. Header: `x-truemed-signature: t=<unix seconds>,v0=<hex>[,v0=<hex>...]`,
+// where each v0 is HMAC-SHA256(secret, `${t}.${rawBody}`) as hex. Several v0 values appear during secret rotation.
+export function verifyTruemedSignature(rawBody, header, secret, toleranceSec = 300, now = Date.now()) {
+  if (!header || !secret) return false;
+  let t;
+  const sigs = [];
+  for (const part of String(header).split(',')) {
+    const i = part.indexOf('=');
+    if (i < 0) continue;
+    const k = part.slice(0, i).trim();
+    const v = part.slice(i + 1).trim();
+    if (k === 't') t = Number(v);
+    else if (k === 'v0') sigs.push(v);
+  }
+  if (!t || !sigs.length || Math.abs(now / 1000 - t) > toleranceSec) return false;
+  // The dashboard shows the secret as-is; accept it with or without a whsec_ prefix.
+  const keys = [secret, secret.replace(/^whsec_/, '')].filter((k, i, a) => k && a.indexOf(k) === i);
+  return keys.some((key) => {
+    const expected = Buffer.from(createHmac('sha256', key).update(`${t}.${rawBody}`).digest('hex'));
+    return sigs.some((sig) => {
+      const got = Buffer.from(sig);
+      return got.length === expected.length && timingSafeEqual(got, expected);
+    });
+  });
 }
