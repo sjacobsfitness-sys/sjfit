@@ -1,0 +1,22 @@
+# Pings the pay app so Render's free plan never puts it to sleep (a sleeping app has
+# failed to wake, and Truemed's webhook allows only 5 seconds). Free for public repos.
+name: keep-awake
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping pay.jacobsfit.com
+        run: |
+          for i in 1 2 3; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 https://pay.jacobsfit.com/health || true)
+            echo "attempt $i: HTTP $code"
+            [ "$code" = 200 ] && exit 0
+            sleep 20
+          done
+          echo "::warning::pay.jacobsfit.com did not return 200"
