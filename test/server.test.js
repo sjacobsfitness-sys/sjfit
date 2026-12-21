@@ -234,3 +234,12 @@ test('non payment-session Truemed events are acknowledged and ignored', async ()
   assert.equal(r.status, 200);
   app.close();
 });
+
+test('Payment Element leaves out Link and lists TrueMed first', async () => {
+  const invoice = { ...baseInvoice(), payment_intent: { client_secret: 'pi_1_secret_x', amount: 60000, currency: 'usd', payment_method_types: ['card', 'link', 'cashapp'] } };
+  const app = await start({ invoice, config: { stripePublishableKey: 'pk_test_1', stripeCpmTypeId: 'cpmt_abc' } });
+  const html = await (await fetch(`${app.base}/pay/in_test123`)).text();
+  assert.match(html, /"paymentMethodTypes":\["card","cashapp"\]/);
+  assert.match(html, /paymentMethodOrder: \[CFG\.cpmTypeId, 'card'\]/);
+  app.close();
+});

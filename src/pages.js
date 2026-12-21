@@ -81,7 +81,8 @@ document.getElementById('hsa').onclick = async (e) => {
     clientSecret: pi.client_secret,
     amount: pi.amount,
     currency: pi.currency,
-    paymentMethodTypes: pi.payment_method_types,
+    // Link would show a returning customer only their saved card and hide TrueMed, so leave it out.
+    paymentMethodTypes: (pi.payment_method_types || ['card']).filter((t) => t !== 'link'),
     cpmTypeId: config.stripeCpmTypeId,
     returnUrl: `${config.publicUrl}/pay/${invoice.id}/complete`,
   };
@@ -98,7 +99,7 @@ const elements = stripe.elements({
   paymentMethodTypes: CFG.paymentMethodTypes,
   customPaymentMethods: [{ id: CFG.cpmTypeId, options: { type: 'static', subtitle: 'Pay with your HSA/FSA card via Truemed' } }],
 });
-elements.create('payment').mount('#payment-element');
+elements.create('payment', { paymentMethodOrder: [CFG.cpmTypeId, 'card'] }).mount('#payment-element');
 const btn = document.getElementById('submit'), msg = document.getElementById('msg');
 document.getElementById('form').addEventListener('submit', async (e) => {
   e.preventDefault();
