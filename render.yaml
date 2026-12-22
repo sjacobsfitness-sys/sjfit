@@ -16,10 +16,11 @@ services:
         sync: false
       - key: TRUEMED_WEBHOOK_SECRET
         sync: false
+      # Must stay 0: card networks forbid surcharging debit/prepaid (incl. HSA/FSA) cards.
       - key: TRUEMED_FEE_PERCENT
-        value: "6"
+        value: "0"
       - key: TRUEMED_FEE_FIXED
-        value: "2"
+        value: "0"
       - key: STRIPE_SECRET_KEY
         sync: false
       - key: STRIPE_PUBLISHABLE_KEY

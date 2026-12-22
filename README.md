@@ -55,8 +55,9 @@ npm start
 - Base URL `https://dev-api.truemed.com`, header `x-truemed-api-key`
 - `POST /payments/v1/create_payment_session` → `{ id, redirect_url }`
 - `GET /payments/v1/payment_session/{id}` → `status`: `processing` (authorized, awaiting letter) → `captured`
-- Fee on a $600 test: `truemed_fee` $38.00 = 6% + $2. The app adds that on top for HSA/FSA payers only
-  (`TRUEMED_FEE_PERCENT=6`, `TRUEMED_FEE_FIXED=2`), so you receive the invoice amount; card payers pay the invoice amount.
+- Fee on a $600 test: `truemed_fee` $38.00 = 6% + $2, deducted from the payout. The app's HSA/FSA fee add-on
+  (`TRUEMED_FEE_PERCENT`/`TRUEMED_FEE_FIXED`) is set to 0: surcharging HSA/FSA (debit/prepaid) cards isn't allowed.
+  Clients pay the invoice amount whichever way they pay.
 
 Truemed webhooks: signed with `x-truemed-signature: t=…,v0=…` (HMAC-SHA256 of `t.rawBody`), verified with
 `TRUEMED_WEBHOOK_SIGNING_SECRET(_LIVE)`. Payload `{ webhook_delivery_id, event_type, data: { payment_id, status, … } }`.
